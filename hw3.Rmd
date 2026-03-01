@@ -1,0 +1,274 @@
+---
+title: "BIOS 731 Homework 3"
+author: "Conglin Bao"
+date: "`r format(Sys.Date(), '%Y-%m-%d')`"
+output:
+  pdf_document:
+    toc: true
+    number_sections: true
+    latex_engine: xelatex
+header-includes:
+   - \setcounter{section}{0}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE, message = FALSE, warning = FALSE,
+  fig.width = 7, fig.height = 4.5
+)
+# Source required libraries
+source("scripts/setup.R")
+```
+
+# GitHub repository link {-}
+Repository (public): https://github.com/RichardFranklinBAO/bios731_hw3_Conglin.git
+
+# Problem 1: Newton’s Method for Logistic Regression
+
+## Theoretical Derivations
+
+Let \(X \in \mathbb{R}^{n \times p}\), parameter vector \(\beta \in \mathbb{R}^p\), linear predictor \(\eta = X\beta\), and
+
+\[
+\pi_i = \frac{1}{1 + \exp(-\eta_i)}.
+\]
+
+The log-likelihood is
+
+\[
+\ell(\beta) = \sum_{i=1}^n \left[y_i \eta_i - \log(1 + e^{\eta_i})\right].
+\]
+
+Gradient:
+
+\[
+\nabla \ell(\beta) = X^\top (y - \pi).
+\]
+
+Hessian:
+
+\[
+\nabla^2 \ell(\beta) = -X^\top W X,
+\quad
+W = \text{diag}(\pi_i(1 - \pi_i)).
+\]
+
+Newton update:
+
+\[
+\beta^{(k+1)} =
+\beta^{(k)} - \{\nabla^2 \ell(\beta^{(k)})\}^{-1} \nabla \ell(\beta^{(k)})
+=
+\beta^{(k)} + (X^\top W X)^{-1} X^\top (y - \pi).
+\]
+
+Since \(X^\top W X\) is positive semidefinite, the negative log-likelihood is convex.
+
+```{r p1_newton_functions, echo=FALSE}
+# Chunk output is hidden per request
+source("scripts/p0_newton.R")
+```
+
+
+# Problem 2: MM Algorithm
+
+## Theoretical Argument
+
+### (A) Minorizing function (eliminating the log term)
+
+We want to show that, for each \(i\),
+
+$$
+-\log\!\left(1+\exp(X_i^\top\theta)\right)
+\;\ge\;
+-\log\!\left(1+\exp(X_i^\top\theta^{(k)})\right)
+-\frac{\exp(X_i^\top\theta)-\exp(X_i^\top\theta^{(k)})}{1+\exp(X_i^\top\theta^{(k)})},
+$$
+
+with equality when \(\theta=\theta^{(k)}\).
+
+Proof: Let \(f(z)=-\log(1+z)\) for \(z>0\). Then
+\[
+f'(z)=-\frac{1}{1+z},
+\qquad
+f''(z)=\frac{1}{(1+z)^2}>0,
+\]
+so \(f\) is convex. For any convex differentiable \(f\), the first-order Taylor expansion gives the global underestimator
+\[
+f(z)\ge f(z_0)+f'(z_0)(z-z_0).
+\]
+Take \(z=\exp(X_i^\top\theta)\) and \(z_0=\exp(X_i^\top\theta^{(k)})\). Substituting yields exactly the desired inequality, and equality holds at \(z=z_0\), i.e., \(\theta=\theta^{(k)}\).
+
+### (B) Separating the parameters
+
+After applying part (A), the remaining coupled term is \(\exp(X_i^\top\theta)\). Write
+\[
+X_i^\top\theta=\sum_{j=1}^p X_{ij}\theta_j
+=\sum_{j=1}^p \frac{1}{p}\bigl(pX_{ij}\theta_j\bigr).
+\]
+Expand around \(\theta^{(k)}\):
+\[
+X_i^\top\theta
+=
+X_i^\top\theta^{(k)} + X_i^\top(\theta-\theta^{(k)})
+=
+\sum_{j=1}^p \frac{1}{p}\left[
+X_i^\top\theta^{(k)} + pX_{ij}\bigl(\theta_j-\theta_j^{(k)}\bigr)
+\right].
+\]
+Because \(\exp(\cdot)\) is convex, Jensen’s inequality with weights \(w_j=1/p\) gives
+\[
+\exp\!\left(\sum_{j=1}^p w_j z_j\right)\le \sum_{j=1}^p w_j \exp(z_j),
+\qquad \sum_{j=1}^p w_j=1.
+\]
+Let
+\[
+z_j = X_i^\top\theta^{(k)} + pX_{ij}\bigl(\theta_j-\theta_j^{(k)}\bigr),
+\qquad w_j=\frac{1}{p}.
+\]
+Then
+\[
+\exp(X_i^\top\theta)
+\le
+\frac{1}{p}\sum_{j=1}^p
+\exp\!\left(X_i^\top\theta^{(k)} + pX_{ij}(\theta_j-\theta_j^{(k)})\right)
+=
+\frac{\exp(X_i^\top\theta^{(k)})}{p}\sum_{j=1}^p
+\exp\!\left(pX_{ij}(\theta_j-\theta_j^{(k)})\right).
+\]
+Plugging this upper bound into the negative term from (A) yields the surrogate (minorizing) function:
+\[
+g(\theta\mid\theta^{(k)})
+=
+-\frac{1}{p}\sum_{i=1}^n
+\frac{\exp(X_i^\top\theta^{(k)})}{1+\exp(X_i^\top\theta^{(k)})}
+\sum_{j=1}^p \exp\!\left(pX_{ij}(\theta_j-\theta_j^{(k)})\right)
++\sum_{i=1}^n y_i X_i^\top\theta,
+\]
+up to terms that do not depend on \(\theta\).
+
+
+### (C) Maximizing the minorizing function
+
+Differentiate \(g(\theta\mid\theta^{(k)})\) with respect to \(\theta_j\). Since
+\[
+\frac{\partial}{\partial\theta_j}
+\exp\!\left(pX_{ij}(\theta_j-\theta_j^{(k)})\right)
+=
+pX_{ij}\exp\!\left(pX_{ij}(\theta_j-\theta_j^{(k)})\right),
+\]
+the factor \(p\) cancels with the \(1/p\) in front of the sum, and we obtain
+\[
+\frac{\partial g}{\partial\theta_j}
+=
+\sum_{i=1}^n y_i X_{ij}
+-
+\sum_{i=1}^n
+\frac{\exp(X_i^\top\theta^{(k)})}{1+\exp(X_i^\top\theta^{(k)})}
+X_{ij}\exp\!\left(pX_{ij}(\theta_j-\theta_j^{(k)})\right).
+\]
+Setting this derivative to zero gives the coordinate-wise estimating equation:
+\[
+-\sum_{i=1}^n
+\frac{\exp(X_i^\top\theta^{(k)})X_{ij}\exp(-pX_{ij}\theta_j^{(k)})}{1+\exp(X_i^\top\theta^{(k)})}
+\exp(pX_{ij}\theta_j)
++
+\sum_{i=1}^n y_i X_{ij}
+=0,
+\]
+which can be solved independently for each \(j\).
+
+
+```{r, echo=FALSE}
+source("scripts/p1_mm.R")
+```
+
+
+# Problem 3: Simulation Study
+
+```{r, echo=FALSE}
+source("scripts/p2_simulation.R")
+
+knitr::kable(results_df, digits = 4, align = "c", 
+             caption = "Comparison of Logistic Regression Algorithms")
+```
+
+```{r, echo=FALSE}
+source("scripts/p2_plots.R")
+
+print(plot_efficiency)
+print(plot_estimates)
+```
+
+Based on the provided tables and plots, all four optimization methods converged to virtually identical parameter estimates ($\hat{\beta}_0 \approx 1.2237$, $\hat{\beta}_1 \approx 0.3691$) and produced the exact same 95% confidence intervals, visually confirming their mathematical equivalence for this logistic regression task. However, the algorithms varied drastically in their computational paths; `glm()` and Newton's method converged in the fewest iterations (4 and 5, respectively), while the MM algorithm required a massive 108 iterations to reach the same result. Despite having the highest iteration count, the MM algorithm (0.027 seconds) actually ran slightly faster than both `glm()` (0.032 seconds) and `optim()` with BFGS (0.033 seconds), though the custom Newton implementation ultimately proved to be the most efficient overall, completing the optimization in just 0.010 seconds.
+
+
+# Problem 4: EM algorithm for censored exponential data
+
+## Derivation of the EM Algorithm
+
+Let the true, potentially unobserved survival times be $t_1, \ldots, t_n \sim \text{Exponential}(\lambda)$. The probability density function is $f(t_i) = \lambda \exp(-\lambda t_i)$.
+
+We observe $y_i = \min(t_i, c_i)$ and the censoring indicator $\delta_i$, where $\delta_i = 1$ if the event was observed ($t_i \le c_i$) and $\delta_i = 0$ if censored ($t_i > c_i$).
+
+**Complete Data Log-Likelihood**
+
+If we had observed all true survival times $t_i$, the complete data likelihood would be:
+
+$$L_c(\lambda) = \prod_{i=1}^n \lambda \exp(-\lambda t_i)$$
+
+The complete data log-likelihood is:
+
+$$\ell_c(\lambda) = \sum_{i=1}^n (\log \lambda - \lambda t_i) = n \log \lambda - \lambda \sum_{i=1}^n t_i$$
+
+**E-Step (Expectation)**
+
+In the E-step, we calculate the expected value of the complete data log-likelihood given the observed data $\mathbf{y}, \boldsymbol{\delta}$ and the current parameter estimate $\lambda^{(k)}$. Since the log-likelihood is linear with respect to $t_i$, this simplifies to finding the conditional expectation of the unobserved $t_i$:
+
+$$Q(\lambda \mid \lambda^{(k)}) = E[\ell_c(\lambda) \mid \mathbf{y}, \boldsymbol{\delta}, \lambda^{(k)}] = n \log \lambda - \lambda \sum_{i=1}^n E[t_i \mid y_i, \delta_i, \lambda^{(k)}]$$
+
+We evaluate $E[t_i \mid y_i, \delta_i, \lambda^{(k)}]$ for two cases:
+
+1. **Uncensored ($\delta_i = 1$):** We know the exact survival time, so $E[t_i \mid y_i, \delta_i=1, \lambda^{(k)}] = y_i$.
+2. **Censored ($\delta_i = 0$):** We only know that $t_i > y_i$. Because the Exponential distribution has the memoryless property, the expected additional time lived past $y_i$ is simply the mean of the distribution, which is $\frac{1}{\lambda^{(k)}}$. Therefore, $E[t_i \mid y_i, \delta_i=0, \lambda^{(k)}] = y_i + \frac{1}{\lambda^{(k)}}$.
+
+We can combine these into a single expected survival time notation, $t_i^{(k)}$:
+
+$$t_i^{(k)} = \delta_i y_i + (1 - \delta_i) \left( y_i + \frac{1}{\lambda^{(k)}} \right) = y_i + \frac{1 - \delta_i}{\lambda^{(k)}}$$
+
+Substituting this back gives our $Q$ function:
+
+$$Q(\lambda \mid \lambda^{(k)}) = n \log \lambda - \lambda \sum_{i=1}^n t_i^{(k)}$$
+
+**M-Step (Maximization)**
+
+In the M-step, we maximize $Q(\lambda \mid \lambda^{(k)})$ with respect to $\lambda$ to find our next estimate, $\lambda^{(k+1)}$. We take the derivative of $Q$ with respect to $\lambda$ and set it to zero:
+
+$$\frac{\partial Q}{\partial \lambda} = \frac{n}{\lambda} - \sum_{i=1}^n t_i^{(k)} = 0$$
+
+Solving for $\lambda$ gives our M-step update rule:
+
+$$\lambda^{(k+1)} = \frac{n}{\sum_{i=1}^n t_i^{(k)}}$$
+
+```{r, echo=FALSE}
+source("scripts/p3_em.R")
+
+knitr::kable(results_p4, digits = 6, caption = "Comparison of Lambda Estimates: EM vs. AFT")
+```
+
+
+
+## Summary of Results
+
+The EM algorithm successfully converged to a fitted rate parameter of $\hat{\lambda} \approx 0.007682$. Convergence was monitored by calculating the absolute difference between successive parameter estimates at each iteration and stopping when this difference fell below the specified tolerance threshold. The 95% confidence interval for $\lambda$ was calculated to be [0.006351, 0.009012]. This interval was obtained using the observed Fisher Information; specifically, the standard error (0.000679) was derived from the inverse of the negative second derivative of the observed log-likelihood evaluated at the maximum likelihood estimate, followed by a standard Wald confidence interval calculation. When comparing these findings to the accelerated failure time (AFT) model fitted via `survreg()`, both methods yielded perfectly identical parameter estimates, standard errors, and confidence intervals, fully validating the custom EM implementation.
+
+# Extra credit: Expected vs. observed informationPart 
+
+## Part A: Logistic Regression
+
+For logistic regression, the log-likelihood function is:$$\ell(\beta) = \sum_{i=1}^n \left[ y_i X_i^\top \beta - \log(1 + \exp(X_i^\top \beta)) \right]$$The observed information matrix is the negative Hessian (second derivative) of the log-likelihood:$$I_{obs}(\beta) = -\nabla^2 \ell(\beta) = \sum_{i=1}^n X_i X_i^\top \pi_i(1 - \pi_i)$$where $\pi_i = \frac{\exp(X_i^\top \beta)}{1 + \exp(X_i^\top \beta)}$.The expected information matrix (Fisher information) is the expected value of the observed information matrix over the theoretical distribution of the data $Y$:$$I_{exp}(\beta) = E_Y[I_{obs}(\beta)]$$Notice that the expression for the observed information $I_{obs}(\beta)$ depends only on the covariates $X_i$ and the parameter vector $\beta$ (through $\pi_i$). It does not contain the random outcome variable $y_i$. Because it is a constant with respect to $y_i$, taking the expectation over $Y$ simply returns the matrix itself:$$I_{exp}(\beta) = E_Y \left[ \sum_{i=1}^n X_i X_i^\top \pi_i(1 - \pi_i) \right] = \sum_{i=1}^n X_i X_i^\top \pi_i(1 - \pi_i) = I_{obs}(\beta)$$Thus, the expected and observed information are exactly equivalent for logistic regression.
+
+
+
+
+
